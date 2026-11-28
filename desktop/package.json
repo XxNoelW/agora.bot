@@ -1,0 +1,69 @@
+{
+  "name": "agora-desktop",
+  "productName": "Agora",
+  "version": "1.0.0",
+  "description": "Agora for Windows: your team of AI helpers on your desktop.",
+  "author": "Noel Kiss <XxNoelW@users.noreply.github.com>",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node scripts/sync-app.mjs && electron .",
+    "sync": "node scripts/sync-app.mjs",
+    "icons": "python3 scripts/make-icons.py",
+    "build:win": "node scripts/sync-app.mjs && electron-builder --win nsis portable --x64 --publish never",
+    "build:linux-dir": "node scripts/sync-app.mjs && electron-builder --linux dir --x64 --publish never"
+  },
+  "build": {
+    "appId": "io.github.xxnoelw.agora",
+    "productName": "Agora",
+    "copyright": "Copyright (c) Noel Kiss",
+    "directories": {
+      "output": "release",
+      "buildResources": "build-assets"
+    },
+    "files": [
+      "src/**/*",
+      "app/**/*",
+      "build-assets/icon.png",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "build-assets/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Agora-Setup-${version}.${ext}",
+      "shortcutName": "Agora"
+    },
+    "portable": {
+      "artifactName": "Agora-${version}-Portable.${ext}"
+    },
+    "linux": {
+      "target": "dir",
+      "icon": "build-assets/icon.png",
+      "category": "Utility"
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}
