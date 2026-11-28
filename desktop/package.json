@@ -60,7 +60,8 @@
       "target": "dir",
       "icon": "build-assets/icon.png",
       "category": "Utility"
-    }
+    },
+    "compression": "maximum"
   },
   "devDependencies": {
     "electron": "^33.2.0",
