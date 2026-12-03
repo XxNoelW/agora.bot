@@ -1,7 +1,7 @@
 // Per-visitor plugin settings. Secrets never go in this object.
 const KEY = 'agora:plugins';
 
-export const DEFAULT_ENABLED = ['clock', 'calculator', 'units', 'wikipedia', 'weather', 'dictionary', 'currency'];
+export const DEFAULT_ENABLED = [];
 
 // Deployed connectors proxy. A saved URL replaces it.
 export const DEFAULT_WORKER_URL = 'https://agora-connectors.knoel99-morcik.workers.dev';

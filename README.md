@@ -90,17 +90,15 @@ The cloud Worker file to redeploy is `workers/agora-cloud/index.js`. Apply `work
 
 ## Connectors
 
-Connectors is the store in the sidebar. It is a curated JSON catalog at `data/plugins.json` (assistant services such as GitHub, Notion, Slack, and weather, not a copy of every public API). A new connector is one object in that list. The page searches it by name, category, and whether it needs a key. Tool names for training are in `data/tool-names.txt`.
+Connectors is the store in the sidebar. It is a curated JSON catalog at `data/plugins.json`. Every connector needs your API key, personal access token, or sign-in. Public keyless APIs are not in the store. A new connector is one object in that list. The page searches it by name, category, and whether it needs a key or sign-in. Each card names the credential, links to where to get it, and keeps that secret in this browser. Tool names for training are in `data/tool-names.txt`.
 
 What works in the browser, with no Cloudflare deploy:
 
-- Local tools such as the calculator, unit conversion, and the clock.
-- Public APIs that allow browser calls, including weather, Wikipedia, currency, dictionaries, and the other entries marked Ready.
-- Remote MCP servers that allow this site’s origin. DeepWiki, Microsoft Learn, Context7, and GitMCP docs connect with no key. GitHub, Notion, Linear, Google, and the other sign-in entries need you to sign in or paste your own token. The token stays encrypted in this browser.
+- Remote MCP servers that allow this site’s origin, after you sign in or paste a token. GitHub, Notion, Linear, Google, and the other browser entries work this way. The token stays encrypted in this browser and is sent only to that service.
 
 What waits on a Cloudflare deploy:
 
-- Feeds and MCP servers marked **Needs the proxy**. Their hosts block browser apps. The proxy URL is already filled in with `https://agora-connectors.knoel99-morcik.workers.dev`. Paste another URL to use your own Worker.
+- MCP servers marked **proxy**. Their hosts block browser apps. The proxy URL is already filled in with `https://agora-connectors.knoel99-morcik.workers.dev`. Paste another URL to use your own Worker. A token sent through the proxy goes only to the official host on the allowlist. After a catalog change, redeploy `workers/agora-connectors` so the allowlist matches.
 
 To add a connector by hand, open Connectors and paste a Streamable HTTP MCP URL. You can attach a bearer token, a named API-key header, or OAuth. OAuth uses PKCE and dynamic client registration when the server publishes it. Nothing in the repo is a secret.
 
@@ -108,11 +106,11 @@ The connectors Worker lives in `workers/agora-connectors`. Its README has the de
 
 Account sync is separate. Settings can create a sync code, show it as text and a QR code, and paste it on another device. The Worker in `workers/agora-cloud` stores the code as a hash and keeps the chats, memory, and settings copy. Its README lists the file to upload.
 
-Agora 1.0 sees a short list of enabled tools in the decision prompt. A clear request such as “weather in Paris” or “list my GitHub sites” runs the tool even when the model does not emit a tool call. Tool calls are collapsible in the chat. **Max tool steps** caps the loop.
+Agora 1.0 sees a short list of enabled tools in the decision prompt. A clear request such as “list my GitHub sites” runs the tool even when the model does not emit a tool call. Tool calls are collapsible in the chat. **Max tool steps** caps the loop.
 
 The GitHub account on the Accounts tab lists repositories and GitHub Pages sites from the GitHub API. “List my GitHub sites” uses that API. It does not answer with the connection status.
 
-Rebuild the catalog after editing `scripts/build-plugins.mjs`:
+Rebuild the catalog after editing `scripts/kept-plugins.json`:
 
 ```bash
 node scripts/build-plugins.mjs

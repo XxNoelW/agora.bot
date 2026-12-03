@@ -1036,9 +1036,14 @@ const actions = {
     if (!plugin) return;
     const typed = document.querySelector(`[data-plugin-key="${plugin.id}"]`)?.value?.trim() || '';
     if (typed) await saveSecret(`plugin:${plugin.id}`, typed);
-    if ((plugin.auth === 'oauth' || plugin.needs === 'signin') && !(await hasSecret(`plugin:${plugin.id}`))) {
+    const saved = await hasSecret(`plugin:${plugin.id}`);
+    if ((plugin.auth === 'oauth' || plugin.needs === 'signin') && !saved) {
       toast('Opening the sign-in page…');
       await beginMcpOauth(plugin);
+      return;
+    }
+    if (!saved && (plugin.needs === 'key' || plugin.auth === 'bearer' || plugin.auth === 'header' || plugin.auth === 'key')) {
+      toast('Paste your key. It stays in this browser.');
       return;
     }
     const connected = await connectPlugin(plugin);
@@ -1358,7 +1363,12 @@ document.addEventListener('submit', (event) => {
 });
 document.addEventListener('change', async (event) => {
   if (event.target?.dataset?.pluginToggle) {
-    setEnabled(event.target.dataset.pluginToggle, event.target.checked);
+    const id = event.target.dataset.pluginToggle;
+    if (event.target.checked) {
+      const typed = document.querySelector(`[data-plugin-key="${id}"]`)?.value?.trim();
+      if (typed) await saveSecret(`plugin:${id}`, typed);
+    }
+    setEnabled(id, event.target.checked);
     refreshPluginResults();
     return;
   }
@@ -1618,8 +1628,12 @@ async function openConnectors(tab) {
   openModal(await connectorsShell(connectorTab), null, closeModal);
   $('#modal-box')?.classList.add('wide');
 }
+let pluginRender = 0;
 async function refreshPluginResults() {
   const box = $('#plugin-results');
   if (!box) return;
-  box.innerHTML = await pluginResultsHTML();
+  const token = ++pluginRender;
+  const html = await pluginResultsHTML();
+  if (token !== pluginRender || !box.isConnected) return;
+  box.innerHTML = html;
 }

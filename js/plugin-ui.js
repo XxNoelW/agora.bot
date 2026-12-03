@@ -26,8 +26,20 @@ export function resetPluginView() {
 }
 
 function badge(plugin) {
-  if (plugin.transport === 'mcp' && plugin.cors === false) return 'Needs sign-in · proxy';
-  return NEEDS_LABEL[plugin.needs] || 'Ready';
+  const base = NEEDS_LABEL[plugin.needs] || 'Ready';
+  if (plugin.transport === 'mcp' && plugin.cors === false) return `${base} · proxy`;
+  return base;
+}
+
+function credentialLine(plugin) {
+  const kind = plugin.credential || (plugin.needs === 'signin' ? 'Sign-in or an access token' : 'API key');
+  const where = plugin.setupUrl
+    ? `<a href="${esc(plugin.setupUrl)}" target="_blank" rel="noopener noreferrer">${esc(plugin.setup || 'Where to get it')}</a>`
+    : esc(plugin.setup || '');
+  const path = plugin.cors === false
+    ? 'Saved on this computer, and sent only to this service through the proxy.'
+    : 'Saved on this computer, and sent only to this service.';
+  return `<p class="small">${esc(kind)}. ${where} ${esc(path)}</p>`;
 }
 
 function toolLines(plugin) {
@@ -44,13 +56,18 @@ export async function pluginResultsHTML() {
     const on = isEnabled(plugin.id);
     const wantsSecret = plugin.needs === 'key' || plugin.auth === 'bearer' || plugin.auth === 'header' || plugin.auth === 'oauth';
     const secret = wantsSecret ? await hasSecret(`plugin:${plugin.id}`) : false;
-    const keyLabel = plugin.auth === 'header' ? 'Header value' : (plugin.auth === 'oauth' ? 'Token, or use Sign in' : 'Key');
+    const keyLabel = plugin.auth === 'header'
+      ? (plugin.headerName || 'Header value')
+      : (plugin.auth === 'oauth' ? 'Token, or use Sign in' : 'Key');
     const keyField = wantsSecret
       ? `<label for="key-${esc(plugin.id)}">${esc(keyLabel)}</label>
          <input id="key-${esc(plugin.id)}" data-plugin-key="${esc(plugin.id)}" type="password" autocomplete="off" placeholder="${secret ? 'Saved on this computer' : 'Stays in this browser'}">`
       : '';
-    const connect = plugin.transport === 'mcp'
-      ? `<button type="button" data-act="connect-plugin" data-plugin="${esc(plugin.id)}">${plugin.needs === 'signin' ? 'Sign in' : 'Connect'}</button>`
+    const connectLabel = plugin.transport !== 'mcp'
+      ? 'Save key'
+      : (plugin.needs === 'signin' ? 'Sign in' : 'Connect');
+    const connect = wantsSecret
+      ? `<button type="button" data-act="connect-plugin" data-plugin="${esc(plugin.id)}">${connectLabel}</button>`
       : '';
     cards.push(`<article class="plugin-card" data-plugin-card="${esc(plugin.id)}">
       <div class="row spread">
@@ -58,6 +75,7 @@ export async function pluginResultsHTML() {
         <span class="model-pill">${esc(badge(plugin))}</span>
       </div>
       <p class="small">${esc(plugin.summary)}</p>
+      ${credentialLine(plugin)}
       <p class="small"><a href="${esc(plugin.homepage)}" target="_blank" rel="noopener noreferrer">About</a> · ${esc(plugin.category)}</p>
       <label class="checkline"><input type="checkbox" data-plugin-toggle="${esc(plugin.id)}" ${on ? 'checked' : ''}> Use in chat</label>
       ${keyField}
@@ -112,13 +130,12 @@ export async function connectorsShell(tab = 'store') {
     .join('');
   const needChips = [
     ['', 'Any access'],
-    ['none', 'No key'],
     ['key', 'Needs your key'],
     ['signin', 'Sign-in'],
     ['proxy', 'Needs proxy'],
   ].map(([id, label]) => `<button type="button" class="chip${view.needs === id ? ' on' : ''}" data-act="plugin-need" data-need="${esc(id)}">${label}</button>`).join('');
   const store = `<label for="plugin-filter">Search the store</label>
-    <input id="plugin-filter" type="search" placeholder="Weather, Wikipedia, GitHub…" value="${esc(view.query)}" autocomplete="off">
+    <input id="plugin-filter" type="search" placeholder="GitHub, Notion, Slack…" value="${esc(view.query)}" autocomplete="off">
     <div class="chip-row">${chips}</div>
     <div class="chip-row">${needChips}</div>
     <div id="plugin-results">${await pluginResultsHTML()}</div>
@@ -131,7 +148,6 @@ export async function connectorsShell(tab = 'store') {
       <input id="custom-url" placeholder="https://example.com/mcp" autocomplete="off" spellcheck="false">
       <label for="custom-auth">Access</label>
       <select id="custom-auth">
-        <option value="none">No key</option>
         <option value="bearer">Bearer token</option>
         <option value="header">API key header</option>
         <option value="oauth">OAuth sign-in</option>
