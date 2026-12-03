@@ -34,7 +34,9 @@ export function filterCatalog(list, { query = '', category = '', needs = '' } = 
   const q = String(query || '').trim().toLowerCase();
   return (list || []).filter((plugin) => {
     if (category && plugin.category !== category) return false;
-    if (needs && plugin.needs !== needs) return false;
+    if (needs === 'proxy') {
+      if (plugin.cors !== false && plugin.needs !== 'proxy' && plugin.via !== 'proxy') return false;
+    } else if (needs && plugin.needs !== needs) return false;
     if (!q) return true;
     const hay = [plugin.name, plugin.category, plugin.summary, ...(plugin.keywords || [])].join(' ').toLowerCase();
     return hay.includes(q);

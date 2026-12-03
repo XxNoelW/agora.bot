@@ -1,5 +1,11 @@
 # Decisions
 
+## 2026-12-03, credential-only connectors
+
+- The store is for accounts a person connects to an assistant. A connector that answers without an API key, personal access token, or sign-in is not listed. Wikipedia, weather, dictionaries, public package lookups, news feeds, and keyless documentation servers were removed for that reason.
+- A hosted MCP server is listed when an initialize call without a credential is rejected, or a tool call is rejected, and the browser can reach it directly or through `workers/agora-connectors`. The Worker allowlist is generated from those hosts. Tokens are not sent to any other host.
+- Hugging Face, Exa, Firecrawl, and Kaggle stayed off the list because their hosted servers returned data with no credential. Shopify's merchant server moved to `https://setup.shopify.com/mcp`. Store data there still requires sign-in.
+
 ## 2026-11-28, agents, vision, offline
 
 - Built-in agents are separate bots, not a model menu. Memory notes are stored with an agent id. Sync still uses chats, memory, and settings. Settings carry `agentProfiles` keyed by agent id, and that object is only the name, emoji, description, instructions, tools, and examples.

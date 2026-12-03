@@ -16,7 +16,6 @@ setCatalog(catalog);
 const local = await import('../js/plugin-local.js');
 const http = await import('../js/plugin-http.js');
 const mcp = await import('../js/mcp-client.js');
-const run = await import('../js/plugin-run.js');
 const allow = await import('../workers/agora-connectors/src/allow.js');
 await import('../js/plugin-ui.js');
 
@@ -30,40 +29,41 @@ function jsonResponse(data, status = 200) {
   };
 }
 
-test('the catalog is a curated set of real connectors', () => {
+test('the catalog only offers connectors that need a credential', () => {
   assert.ok(catalog.length >= 80 && catalog.length <= 120, `expected 80-120 plugins, got ${catalog.length}`);
-  assert.equal(catalog.some((plugin) => plugin.id === 'wiki-zh'), false);
-  assert.equal(catalog.filter((plugin) => plugin.id === 'wikipedia').length, 1);
+  assert.equal(catalog.some((plugin) => plugin.needs === 'none' || plugin.auth === 'none'), false);
+  assert.equal(catalog.some((plugin) => /wikipedia|wikidata|weather|deepwiki|dictionary/i.test(`${plugin.id} ${plugin.name}`)), false);
   const ids = new Set();
   const tools = new Set();
+  const categories = new Set();
   for (const plugin of catalog) {
     assert.equal(ids.has(plugin.id), false, plugin.id);
     ids.add(plugin.id);
-    assert.ok(plugin.name && plugin.summary && plugin.category && plugin.icon, plugin.id);
+    categories.add(plugin.category);
+    assert.ok(plugin.name && plugin.summary && plugin.category && plugin.icon && plugin.credential, plugin.id);
     assert.ok(plugin.homepage.startsWith('https://'), plugin.id);
-    assert.ok(['none', 'key', 'signin', 'proxy'].includes(plugin.needs), plugin.id);
-    if (plugin.needs === 'key' || plugin.needs === 'signin') {
-      assert.match(plugin.summary, /key|sign-in|token/i, plugin.id);
-    }
+    assert.ok(plugin.setupUrl.startsWith('https://'), plugin.id);
+    assert.ok(['key', 'signin'].includes(plugin.needs), plugin.id);
+    assert.match(plugin.summary, /key|sign-in|token/i, plugin.id);
     for (const tool of plugin.tools || []) {
       assert.equal(tools.has(tool.name), false, tool.name);
       tools.add(tool.name);
     }
-    if (plugin.via === 'proxy') {
-      const host = new URL(plugin.tools[0].get).host;
-      assert.equal(allow.FETCH_HOSTS.has(host), true, host);
-    }
     if (plugin.transport === 'mcp') {
       assert.ok(plugin.mcp.startsWith('https://'), plugin.id);
       if (plugin.cors === false) assert.equal(allow.MCP_HOSTS.has(new URL(plugin.mcp).host), true, plugin.mcp);
+      else assert.equal(allow.MCP_HOSTS.has(new URL(plugin.mcp).host), false, plugin.mcp);
     }
   }
+  assert.equal(allow.FETCH_HOSTS.size, 0);
+  for (const host of allow.MCP_HOSTS) {
+    assert.ok(catalog.some((plugin) => plugin.cors === false && new URL(plugin.mcp).host === host), host);
+  }
   assert.equal(JSON.stringify(catalog).includes('github_pat_'), false);
-  assert.ok(catalog.some((plugin) => plugin.id === 'weather' && plugin.tools.some((tool) => tool.name === 'weather_now')));
-  assert.ok(catalog.some((plugin) => plugin.id === 'wikipedia' && plugin.tools.some((tool) => tool.name === 'wiki_en_search')));
-  assert.ok(catalog.some((plugin) => plugin.id === 'mcp-deepwiki' && plugin.needs === 'none'));
   assert.ok(catalog.some((plugin) => plugin.id === 'mcp-github' && plugin.needs === 'signin'));
   assert.ok(catalog.some((plugin) => plugin.id === 'mcp-slack' && plugin.cors === false));
+  assert.ok(catalog.some((plugin) => plugin.id === 'finnhub' && plugin.needs === 'key'));
+  assert.ok(categories.size > 1);
 });
 
 test('local calculator, units, and clock do not use the network', async () => {
@@ -74,31 +74,60 @@ test('local calculator, units, and clock do not use the network', async () => {
   await assert.rejects(() => local.LOCAL_TOOLS.calculate({ expression: 'alert(1)' }), /numbers/);
 });
 
-test('weather for a city calls geocoding and then the forecast', async () => {
-  const plugin = catalog.find((item) => item.id === 'weather');
+test('a keyed quote refuses to run until a key is pasted, then sends it only to that host', async () => {
+  const plugin = catalog.find((item) => item.id === 'finnhub');
+  await assert.rejects(
+    () => http.runHttpTool(plugin, plugin.tools[0], { symbol: 'AAPL' }, { key: '' }),
+    /key/,
+  );
   const seen = [];
-  const text = await http.runHttpTool(plugin, plugin.tools[0], { city: 'Paris' }, {
+  const text = await http.runHttpTool(plugin, plugin.tools[0], { symbol: 'AAPL' }, {
+    key: 'test-finnhub-key',
     fetchImpl: async (url) => {
       seen.push(String(url));
-      if (String(url).includes('geocoding-api')) {
-        return jsonResponse({ results: [{ latitude: 48.86, longitude: 2.35, name: 'Paris' }] });
-      }
-      return jsonResponse({ current: { temperature_2m: 12.5, weather_code: 2, wind_speed_10m: 8 }, timezone: 'Europe/Paris' });
+      return jsonResponse({ c: 190.5 });
     },
   });
-  assert.equal(seen.length, 2);
-  assert.match(seen[1], /latitude=48\.86/);
-  assert.match(text, /12\.5/);
-  assert.doesNotMatch(text, /Signed in/);
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /^https:\/\/finnhub\.io\//);
+  assert.match(seen[0], /token=test-finnhub-key/);
+  assert.match(text, /190\.5/);
+  assert.doesNotMatch(text, /test-finnhub-key/);
 });
 
-test('a clear weather question selects the weather tool', () => {
-  const intent = run.matchPluginIntent('What is the weather in Paris?');
-  assert.equal(intent.name, 'weather_now');
-  assert.match(intent.args.city, /Paris/);
-  assert.equal(run.matchPluginIntent('List my github sites'), null);
-  const prompt = run.pluginToolPrompt('weather in Lisbon');
-  assert.match(prompt, /TOOL: weather_now/);
+test('search and category filters stay on credentialed connectors', async () => {
+  const { filterCatalog, categoriesOf } = await import('../js/plugin-catalog.js');
+  assert.equal(filterCatalog(catalog, { query: 'wikipedia' }).length, 0);
+  assert.equal(filterCatalog(catalog, { query: 'weather' }).length, 0);
+  assert.ok(filterCatalog(catalog, { query: 'github' }).some((plugin) => plugin.id === 'mcp-github'));
+  assert.ok(filterCatalog(catalog, { category: 'Google' }).every((plugin) => plugin.category === 'Google'));
+  assert.ok(filterCatalog(catalog, { needs: 'signin' }).every((plugin) => plugin.needs === 'signin'));
+  assert.ok(filterCatalog(catalog, { needs: 'key' }).every((plugin) => plugin.needs === 'key'));
+  const proxied = filterCatalog(catalog, { needs: 'proxy' });
+  assert.ok(proxied.length > 0);
+  assert.ok(proxied.every((plugin) => plugin.cors === false));
+  const cats = categoriesOf(catalog);
+  assert.ok(cats.every(([, count]) => count > 0));
+  assert.equal(cats.some(([name]) => name === 'Weather' || name === 'Reference' || name === 'News'), false);
+});
+
+test('a connector card asks for the credential and links to where to get it', async () => {
+  const { pluginResultsHTML, setPluginQuery, resetPluginView } = await import('../js/plugin-ui.js');
+  resetPluginView();
+  setPluginQuery('github');
+  const github = await pluginResultsHTML();
+  assert.match(github, /data-plugin-card="mcp-github"/);
+  assert.match(github, /type="password"/);
+  assert.match(github, /https:\/\/github.com\/settings\/tokens/);
+  assert.match(github, /Sign in/);
+  assert.match(github, /Saved on this computer/);
+  assert.doesNotMatch(github, /wikipedia/i);
+  setPluginQuery('youtube');
+  const youtube = await pluginResultsHTML();
+  assert.match(youtube, /Save key/);
+  assert.match(youtube, /type="password"/);
+  assert.match(youtube, /console\.cloud\.google\.com/);
+  resetPluginView();
 });
 
 test('MCP responses can be JSON or an event stream', () => {
@@ -160,18 +189,3 @@ test('the worker refuses hosts that are not on the list and answers MCP initiali
   assert.equal(body.result.protocolVersion, '2025-06-18');
 });
 
-test('client connectors answer from the network', async () => {
-  const money = catalog.find((item) => item.id === 'currency');
-  const rate = await http.runHttpTool(money, money.tools[0], { from: 'USD', to: 'EUR' });
-  assert.match(rate, /EUR/);
-
-  const weather = catalog.find((item) => item.id === 'weather');
-  const sky = await http.runHttpTool(weather, weather.tools[0], { city: 'Lisbon' });
-  assert.match(sky, /Weather/);
-});
-
-test('DeepWiki lists tools over Streamable HTTP', async () => {
-  const plugin = catalog.find((item) => item.id === 'mcp-deepwiki');
-  const connected = await run.connectPlugin(plugin);
-  assert.ok(connected.tools.some((tool) => /question|wiki|ask/i.test(`${tool.name} ${tool.description}`)));
-});
